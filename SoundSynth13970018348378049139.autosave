@@ -1,0 +1,316 @@
+/**
+ * SoundSynth.pde
+ * メインスケッチ - Phase 1: 波形読み込みと表示
+ *
+ * 操作方法:
+ *   スペース   : 再生 / 停止
+ *   R         : 先頭に巻き戻し
+ */
+
+import ddf.minim.*;
+import ddf.minim.analysis.*;
+
+// ── 定数 ────────────────────────────────────────────
+final int   DISPLAY_W      = 1200;
+final int   DISPLAY_H      = 800;
+final int   WAVEFORM_H     = 200;
+final String SAMPLE_DIR    = "samples/";
+final String TEST_WAV_NAME = "piano_A4.wav";
+final int   SAMPLE_RATE    = 44100;
+final float TEST_DURATION  = 2.0;   // 秒
+
+// ── Minim ───────────────────────────────────────────
+Minim      minim;
+AudioPlayer player;
+
+// ── 表示用バッファ ────────────────────────────────────
+float[] displayBuffer;
+boolean fileLoaded    = false;
+String  statusMessage = "初期化中...";
+
+// ────────────────────────────────────────────────────
+void setup() {
+  size(1200, 800);
+  background(20);
+  textFont(createFont("Monospaced", 13));
+
+  minim = new Minim(this);
+
+  // data/samples/ に WAV が無ければテスト音を生成
+  String wavPath = dataPath(SAMPLE_DIR + TEST_WAV_NAME);
+  File   wavFile = new File(wavPath);
+  if (!wavFile.exists()) {
+    statusMessage = "テスト用 WAV を生成中 ...";
+    redraw();
+    generateTestWAV(wavPath);
+  }
+
+  // WAV 読み込み
+  try {
+    player = minim.loadFile(SAMPLE_DIR + TEST_WAV_NAME, 2048);
+    if (player != null) {
+      loadWaveformBuffer();
+      fileLoaded    = true;
+      statusMessage = "読み込み完了: " + TEST_WAV_NAME
+                    + "  |  " + (int)player.sampleRate() + " Hz"
+                    + "  |  " + nf(player.length() / 1000.0, 0, 2) + " 秒";
+    } else {
+      statusMessage = "エラー: WAV の読み込みに失敗しました";
+    }
+  }
+  catch (Exception e) {
+    statusMessage = "例外: " + e.getMessage();
+    println(e);
+  }
+}
+
+// ────────────────────────────────────────────────────
+void draw() {
+  background(20);
+
+  // タイトル
+  fill(255);
+  textSize(20);
+  textAlign(LEFT, TOP);
+  text("音源解析・合成システム  [Phase 1: 波形表示]", 20, 16);
+
+  // ステータス行
+  fill(140, 210, 140);
+  textSize(13);
+  text(statusMessage, 20, 50);
+
+  if (fileLoaded && displayBuffer != null) {
+    drawWaveform();
+    drawFileInfo();
+  }
+
+  drawInstructions();
+}
+
+// ── 入力波形を描画 ────────────────────────────────────
+void drawWaveform() {
+  int px = 20, py = 90, pw = width - 40, ph = WAVEFORM_H;
+
+  // パネル背景
+  fill(28, 38, 28);
+  stroke(55, 90, 55);
+  strokeWeight(1);
+  rect(px, py, pw, ph, 6);
+
+  // ラベル
+  fill(100, 190, 100);
+  textSize(12);
+  textAlign(LEFT, TOP);
+  text("入力波形  ( " + TEST_WAV_NAME + " )", px + 8, py + 6);
+
+  // ゼロライン
+  int midY = py + ph / 2;
+  stroke(55, 75, 55);
+  strokeWeight(1);
+  line(px + 4, midY, px + pw - 4, midY);
+
+  // 波形
+  stroke(70, 200, 110);
+  strokeWeight(1.2);
+  noFill();
+  beginShape();
+  int drawW = pw - 8;
+  for (int i = 0; i < drawW; i++) {
+    int idx  = (int) map(i, 0, drawW, 0, displayBuffer.length - 1);
+    float s  = constrain(displayBuffer[idx], -1.0, 1.0);
+    float x  = px + 4 + i;
+    float y  = midY - s * (ph / 2 - 12);
+    vertex(x, y);
+  }
+  endShape();
+
+  // 振幅スケール目盛り
+  fill(80);
+  textSize(10);
+  textAlign(RIGHT, CENTER);
+  text("+1.0", px + pw - 6, py + 14);
+  text(" 0.0", px + pw - 6, midY);
+  text("-1.0", px + pw - 6, py + ph - 14);
+}
+
+// ── ファイル情報を表示 ────────────────────────────────
+void drawFileInfo() {
+  fill(180);
+  textSize(13);
+  textAlign(LEFT, TOP);
+  int y = 310;
+  text("サンプル数   : " + displayBuffer.length, 30, y);
+  text("チャンネル数 : " + player.getFormat().getChannels(), 30, y + 20);
+  text("ビット深度   : " + player.getFormat().getSampleSizeInBits() + " bit", 30, y + 40);
+  text("サンプルレート: " + (int)player.sampleRate() + " Hz", 30, y + 60);
+
+  // 再生状態インジケータ
+  String state = player.isPlaying() ? "▶ 再生中" : "■ 停止";
+  fill(player.isPlaying() ? color(80, 220, 80) : color(200, 80, 80));
+  textSize(15);
+  textAlign(RIGHT, TOP);
+  text(state, width - 30, 310);
+}
+
+// ── 操作説明 ─────────────────────────────────────────
+void drawInstructions() {
+  fill(100);
+  textSize(12);
+  textAlign(LEFT, BOTTOM);
+  text("[ Space ] 再生 / 停止    [ R ] 先頭へ    "
+     + "| Phase 2 以降: FFT 解析・加算合成 を追加予定",
+       20, height - 16);
+}
+
+// ── キー操作 ─────────────────────────────────────────
+void keyPressed() {
+  if (player == null) return;
+
+  if (key == ' ') {
+    if (player.isPlaying()) {
+      player.pause();
+      statusMessage = "一時停止";
+    } else {
+      player.rewind();
+      player.play();
+      statusMessage = "再生中: " + TEST_WAV_NAME;
+    }
+  }
+
+  if (key == 'r' || key == 'R') {
+    player.rewind();
+    statusMessage = "先頭に巻き戻しました";
+  }
+}
+
+// ── WAV サンプルを表示バッファへコピー ─────────────────
+void loadWaveformBuffer() {
+  int n = player.left.size();
+  displayBuffer = new float[n];
+  for (int i = 0; i < n; i++) {
+    displayBuffer[i] = player.left.get(i);
+  }
+}
+
+// ────────────────────────────────────────────────────
+/**
+ * テスト用 WAV を生成する。
+ * 440 Hz の基本波に倍音を重ねたピアノ風の合成音を
+ * 16bit モノラル PCM WAV として filePath に保存する。
+ */
+void generateTestWAV(String filePath) {
+  int numSamples = (int)(SAMPLE_RATE * TEST_DURATION);
+  float[] samples = new float[numSamples];
+
+  // 基本周波数と各倍音の振幅（1〜8倍音）
+  float   f0         = 440.0;
+  float[] harmAmp    = { 1.0, 0.60, 0.40, 0.25, 0.15, 0.10, 0.07, 0.04 };
+
+  // ADSR パラメータ（サンプル数）
+  int attackSamp  = (int)(SAMPLE_RATE * 0.05);
+  int decaySamp   = (int)(SAMPLE_RATE * 0.20);
+  int releaseSamp = (int)(SAMPLE_RATE * 0.30);
+  int sustainStart = attackSamp + decaySamp;
+  int releaseStart = numSamples - releaseSamp;
+
+  for (int n = 0; n < numSamples; n++) {
+    float t = (float)n / SAMPLE_RATE;
+
+    // エンベロープ
+    float env;
+    if      (n < attackSamp)   env = (float)n / attackSamp;
+    else if (n < sustainStart) env = 1.0 - 0.4 * ((float)(n - attackSamp) / decaySamp);
+    else if (n >= releaseStart) env = 0.6 * (1.0 - (float)(n - releaseStart) / releaseSamp);
+    else                       env = 0.6;
+
+    // 倍音合成
+    float sample = 0;
+    for (int h = 0; h < harmAmp.length; h++) {
+      sample += harmAmp[h] * sin(TWO_PI * f0 * (h + 1) * t);
+    }
+    samples[n] = sample * env;
+  }
+
+  // ピーク正規化
+  float maxAmp = 0;
+  for (float s : samples) maxAmp = max(maxAmp, abs(s));
+  if (maxAmp > 0) for (int n = 0; n < numSamples; n++) samples[n] /= maxAmp;
+
+  // WAV エンコードして保存
+  byte[] wavBytes = encodeWAV(samples, SAMPLE_RATE);
+
+  // フォルダがなければ作成
+  File dir = new File(new File(filePath).getParent());
+  if (!dir.exists()) dir.mkdirs();
+
+  saveBytes(filePath, wavBytes);
+  println("テスト用 WAV 生成完了: " + filePath);
+}
+
+/**
+ * float[] サンプル配列を 16bit モノラル PCM WAV に変換する。
+ * @param samples  -1.0〜1.0 に正規化されたサンプル列
+ * @param sr       サンプルレート (Hz)
+ * @return WAV バイト列
+ */
+byte[] encodeWAV(float[] samples, int sr) {
+  final int CH         = 1;
+  final int BPS        = 16;
+  final int BLOCK      = CH * BPS / 8;           // 2 bytes
+  final int BYTE_RATE  = sr * CH * BPS / 8;
+  final int DATA_SIZE  = samples.length * BLOCK;
+  final int RIFF_SIZE  = 36 + DATA_SIZE;
+
+  byte[] buf = new byte[8 + RIFF_SIZE];
+  int    off = 0;
+
+  // RIFF チャンク
+  off = writeTag(buf, off, "RIFF");
+  off = writeI32(buf, off, RIFF_SIZE);
+  off = writeTag(buf, off, "WAVE");
+
+  // fmt チャンク
+  off = writeTag(buf, off, "fmt ");
+  off = writeI32(buf, off, 16);        // チャンクサイズ
+  off = writeI16(buf, off, 1);         // PCM
+  off = writeI16(buf, off, CH);
+  off = writeI32(buf, off, sr);
+  off = writeI32(buf, off, BYTE_RATE);
+  off = writeI16(buf, off, BLOCK);
+  off = writeI16(buf, off, BPS);
+
+  // data チャンク
+  off = writeTag(buf, off, "data");
+  off = writeI32(buf, off, DATA_SIZE);
+  for (float s : samples) {
+    int pcm = (int)(constrain(s, -1.0, 1.0) * 32767);
+    off = writeI16(buf, off, pcm);
+  }
+  return buf;
+}
+
+// ── バイト書き込みヘルパー ────────────────────────────
+int writeTag(byte[] b, int off, String tag) {
+  for (int i = 0; i < 4; i++) b[off + i] = (byte)tag.charAt(i);
+  return off + 4;
+}
+int writeI32(byte[] b, int off, int v) {
+  b[off]   = (byte)( v        & 0xFF);
+  b[off+1] = (byte)((v >>  8) & 0xFF);
+  b[off+2] = (byte)((v >> 16) & 0xFF);
+  b[off+3] = (byte)((v >> 24) & 0xFF);
+  return off + 4;
+}
+int writeI16(byte[] b, int off, int v) {
+  b[off]   = (byte)( v       & 0xFF);
+  b[off+1] = (byte)((v >> 8) & 0xFF);
+  return off + 2;
+}
+
+// ── 終了処理 ─────────────────────────────────────────
+void stop() {
+  if (player != null) player.close();
+  minim.stop();
+  super.stop();
+}
+   

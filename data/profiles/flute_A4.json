@@ -1,0 +1,26 @@
+{
+  "harmonics": [
+    {
+      "phase": -0.6439034342765808,
+      "amplitude": 1,
+      "index": 1,
+      "frequency": 440.3352355957031
+    },
+    {
+      "phase": -2.9964709281921387,
+      "amplitude": 0.24169795215129852,
+      "index": 2,
+      "frequency": 880.546875
+    },
+    {
+      "phase": -1.3442997932434082,
+      "amplitude": 0.05479220300912857,
+      "index": 3,
+      "frequency": 1320.4598388671875
+    }
+  ],
+  "numHarmonics": 3,
+  "name": "flute_A4",
+  "f0": 440.3352355957031,
+  "sampleRate": 44100
+}
